@@ -1,0 +1,149 @@
+{
+  "name": "06 — Dashboard Data Bridge (Sheets → Dashboard)",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-invoices", "responseMode": "responseNode", "options": {} },
+      "id": "wh-invoices", "name": "GET /dashboard-invoices",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 200]
+    },
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-quotations", "responseMode": "responseNode", "options": {} },
+      "id": "wh-quotes", "name": "GET /dashboard-quotations",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 380]
+    },
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-clients", "responseMode": "responseNode", "options": {} },
+      "id": "wh-clients", "name": "GET /dashboard-clients",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 560]
+    },
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-expenses", "responseMode": "responseNode", "options": {} },
+      "id": "wh-expenses", "name": "GET /dashboard-expenses",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 740]
+    },
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-financials", "responseMode": "responseNode", "options": {} },
+      "id": "wh-financials", "name": "GET /dashboard-financials",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 920]
+    },
+    {
+      "parameters": { "httpMethod": "GET", "path": "dashboard-approvals", "responseMode": "responseNode", "options": {} },
+      "id": "wh-approvals", "name": "GET /dashboard-approvals",
+      "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [240, 1100]
+    },
+
+    {
+      "parameters": {
+        "operation": "get",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEET_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Invoices", "mode": "name" },
+        "options": { "returnAllMatches": true }
+      },
+      "id": "read-invoices", "name": "Read Invoices Sheet",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [500, 200],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "google-oauth", "name": "Google Sheets OAuth" } }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEET_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Quotes", "mode": "name" },
+        "options": { "returnAllMatches": true }
+      },
+      "id": "read-quotes", "name": "Read Quotes Sheet",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [500, 380],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "google-oauth", "name": "Google Sheets OAuth" } }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEET_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "options": { "returnAllMatches": true }
+      },
+      "id": "read-clients", "name": "Read Leads Sheet",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [500, 560],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "google-oauth", "name": "Google Sheets OAuth" } }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEET_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Expenses", "mode": "name" },
+        "options": { "returnAllMatches": true }
+      },
+      "id": "read-expenses", "name": "Read Expenses Sheet",
+      "type": "n8n-nodes-base.googleSheets", "typeVersion": 4.5, "position": [500, 740],
+      "credentials": { "googleSheetsOAuth2Api": { "id": "google-oauth", "name": "Google Sheets OAuth" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─── Transform Invoices sheet rows → typed Invoice objects ───────────────\nconst rows = $input.all().map(i => i.json).filter(r => r.InvoiceNumber);\n\nconst today = new Date();\ntoday.setHours(0,0,0,0);\n\nfunction parseAUDate(s) {\n  if (!s) return null;\n  const p = s.split('/');\n  if (p.length !== 3) return null;\n  return new Date(+p[2], +p[1]-1, +p[0]);\n}\n\nconst invoices = rows.map((r, idx) => {\n  const dueDate = parseAUDate(r.DueDate);\n  const outstanding = parseFloat(r.AmountOutstanding || (parseFloat(r.TotalIncGST||0) - parseFloat(r.AmountPaid||0)).toString());\n  const isOverdue = dueDate && dueDate < today && r.Status !== 'Paid' && r.Status !== 'Cancelled';\n  \n  return {\n    id: `inv-${idx}`,\n    invoiceNumber: r.InvoiceNumber || '',\n    clientName: r.ClientName || '',\n    clientEmail: r.ClientEmail || '',\n    projectDescription: r.ProjectDescription || '',\n    invoiceType: r.InvoiceType || 'Progress Claim',\n    stageNumber: parseInt(r.StageNumber || '1'),\n    subtotalExGST: parseFloat(r.SubtotalExGST || 0),\n    gstAmount: parseFloat(r.GSTAmount || 0),\n    totalIncGST: parseFloat(r.TotalIncGST || 0),\n    amountPaid: parseFloat(r.AmountPaid || 0),\n    amountOutstanding: outstanding,\n    status: isOverdue ? 'Overdue' : (r.Status || 'Draft'),\n    issuedDate: r.IssuedDate || '',\n    dueDate: r.DueDate || '',\n    paidDate: r.PaidDate || undefined,\n    reminderCount: parseInt(r.ReminderCount || '0'),\n    driveUrl: r.DriveURL || undefined,\n    notes: r.Notes || undefined,\n  };\n});\n\nreturn [{ json: { invoices } }];"
+      },
+      "id": "transform-invoices", "name": "Transform Invoices",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.QuoteNumber);\n\nconst quotations = rows.map((r, idx) => ({\n  id: `qt-${idx}`,\n  quoteNumber: r.QuoteNumber || '',\n  clientName: r.ClientName || '',\n  clientEmail: r.ClientEmail || '',\n  projectDescription: r.ProjectDescription || '',\n  location: r.Location || '',\n  areaSqm: parseFloat(r.AreaSqm || 0),\n  finishType: r.FinishType || '',\n  subtotalExGST: parseFloat(r.SubtotalExGST || 0),\n  gstAmount: parseFloat(r.GSTAmount || 0),\n  totalIncGST: parseFloat(r.TotalIncGST || 0),\n  status: r.Status || 'Draft',\n  sentDate: r.SentDate || undefined,\n  validUntil: r.ValidUntil || '',\n  followupCount: parseInt(r.FollowupCount || '0'),\n  lastFollowupDate: r.LastFollowupDate || undefined,\n  driveUrl: r.DriveURL || undefined,\n  notes: r.Notes || undefined,\n}));\n\nreturn [{ json: { quotations } }];"
+      },
+      "id": "transform-quotes", "name": "Transform Quotations",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.Name);\n\nconst clients = rows.map((r, idx) => ({\n  id: r.ID || `client-${idx}`,\n  name: r.Name || '',\n  email: r.Email || '',\n  phone: r.Phone || '',\n  address: r.Address || '',\n  suburb: r.Suburb || '',\n  status: r.Status || 'New Lead',\n  source: r.Source || '',\n  projectType: r.ProjectType || '',\n  estimatedValue: parseFloat(r.EstimatedValue || 0),\n  notes: r.Notes || '',\n  firstContactDate: r.FirstContactDate || '',\n  lastContactDate: r.LastContactDate || '',\n  assignedQuoteNumber: r.AssignedQuoteNumber || undefined,\n}));\n\nreturn [{ json: { clients } }];"
+      },
+      "id": "transform-clients", "name": "Transform Clients",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 560]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r.SupplierName);\n\nconst expenses = rows.map((r, idx) => ({\n  id: `exp-${idx}`,\n  date: r.Date || '',\n  supplierName: r.SupplierName || '',\n  invoiceNumber: r.InvoiceNumber || '',\n  category: r.Category || 'Other',\n  subtotalExGST: parseFloat(r.SubtotalExGST || 0),\n  gstAmount: parseFloat(r.GSTAmount || 0),\n  totalIncGST: parseFloat(r.TotalIncGST || 0),\n  dueDate: r.DueDate || undefined,\n  paidDate: r.PaidDate || undefined,\n  status: r.Status || 'Pending',\n  source: r.Source || 'Manual',\n  projectReference: r.ProjectReference || undefined,\n  driveUrl: r.DriveURL || undefined,\n  notes: r.Notes || undefined,\n}));\n\nreturn [{ json: { expenses } }];"
+      },
+      "id": "transform-expenses", "name": "Transform Expenses",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 740]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─── Calculate all financial KPIs from Invoices + Expenses ─────────────────\n// This node needs both sheets — in practice, call both in parallel and merge\n// For simplicity here: read Invoices sheet only (add Expenses merge if needed)\nconst allInvoices = $input.all().map(i => i.json).filter(r => r.InvoiceNumber);\nconst allExpenses = $input.all().map(i => i.json).filter(r => r.SupplierName);\n\nconst now = new Date();\nconst monthStart = new Date(now.getFullYear(), now.getMonth(), 1);\nconst weekStart = new Date(now); weekStart.setDate(now.getDate() - 7);\nconst weekEnd   = new Date(now); weekEnd.setDate(now.getDate() + 7);\n\nfunction parseAU(s) {\n  if (!s) return null;\n  const p = s.split('/');\n  if (p.length !== 3) return null;\n  return new Date(+p[2], +p[1]-1, +p[0]);\n}\nfunction inRange(s, from, to) {\n  const d = parseAU(s);\n  return d && d >= from && d <= to;\n}\n\n// Revenue from paid invoices this month\nconst paidThisMonth = allInvoices.filter(r => r.Status === 'Paid' && inRange(r.PaidDate, monthStart, now));\nconst monthRevenue = paidThisMonth.reduce((s, r) => s + parseFloat(r.TotalIncGST||0), 0);\nconst monthRevenueExGST = monthRevenue / 1.1;\nconst gstCollected = monthRevenue - monthRevenueExGST;\n\n// Expenses this month\nconst paidExpenses = allExpenses.filter(r => r.Status === 'Paid' && inRange(r.Date, monthStart, now));\nconst monthExpenses = paidExpenses.reduce((s, r) => s + parseFloat(r.TotalIncGST||0), 0);\nconst monthExpensesExGST = monthExpenses / 1.1;\nconst gstCredits = monthExpenses - monthExpensesExGST;\n\nconst monthProfit = monthRevenueExGST - monthExpensesExGST;\nconst profitMargin = monthRevenueExGST > 0 ? parseFloat(((monthProfit/monthRevenueExGST)*100).toFixed(1)) : 0;\n\n// Outstanding\nconst outstandingInvs = allInvoices.filter(r => r.Status !== 'Paid' && r.Status !== 'Cancelled');\nconst totalOutstanding = outstandingInvs.reduce((s,r) => s + parseFloat(r.TotalIncGST||0) - parseFloat(r.AmountPaid||0), 0);\n\n// Overdue\nconst overdueInvs = outstandingInvs.filter(r => {\n  const d = parseAU(r.DueDate);\n  return d && d < now;\n});\nconst totalOverdue = overdueInvs.reduce((s,r) => s + parseFloat(r.TotalIncGST||0) - parseFloat(r.AmountPaid||0), 0);\n\n// Expected this week\nconst expectedThisWeek = outstandingInvs\n  .filter(r => inRange(r.DueDate, now, weekEnd))\n  .reduce((s,r) => s + parseFloat(r.TotalIncGST||0) - parseFloat(r.AmountPaid||0), 0);\n\n// Quotes pipeline\nconst pendingQuotes = allInvoices.filter ? [] : []; // would read from Quotes sheet\n\nconst financial = {\n  monthRevenue: parseFloat(monthRevenue.toFixed(2)),\n  monthRevenueExGST: parseFloat(monthRevenueExGST.toFixed(2)),\n  monthExpenses: parseFloat(monthExpenses.toFixed(2)),\n  monthExpensesExGST: parseFloat(monthExpensesExGST.toFixed(2)),\n  monthProfit: parseFloat(monthProfit.toFixed(2)),\n  profitMargin,\n  gstCollected: parseFloat(gstCollected.toFixed(2)),\n  gstCredits: parseFloat(gstCredits.toFixed(2)),\n  netGSTPayable: parseFloat((gstCollected - gstCredits).toFixed(2)),\n  totalOutstanding: parseFloat(totalOutstanding.toFixed(2)),\n  totalOverdue: parseFloat(totalOverdue.toFixed(2)),\n  overdueCount: overdueInvs.length,\n  pendingQuotesValue: 0,\n  pendingQuotesCount: 0,\n  weekRevenue: 0,\n  weekExpenses: 0,\n  expectedThisWeek: parseFloat(expectedThisWeek.toFixed(2)),\n  expectedNextWeek: 0,\n  periodLabel: now.toLocaleString('en-AU', { month: 'long', year: 'numeric' }),\n};\n\nreturn [{ json: { financial } }];"
+      },
+      "id": "calc-financials", "name": "Calculate Financials",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 920]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build pending approvals list from Reminders sheet + any pending AI drafts\n// For now: returns items flagged in Reminders sheet with Status=Pending\nconst rows = $input.all().map(i => i.json);\n\nconst approvals = rows\n  .filter(r => r.Status === 'Pending' && r.Type)\n  .map((r, idx) => ({\n    id: r.ID || `appr-${idx}`,\n    type: r.Type?.toLowerCase().includes('quote') ? 'quote'\n        : r.Type?.toLowerCase().includes('invoice') || r.Type?.toLowerCase().includes('reminder') ? 'reminder'\n        : r.Type?.toLowerCase().includes('email') ? 'email'\n        : 'reminder',\n    title: r.Type || 'Pending Action',\n    description: r.Message || '',\n    clientName: r.RelatedReference || '',\n    reference: r.RelatedReference || '',\n    createdAt: r.CreatedAt || new Date().toLocaleDateString('en-AU'),\n    amount: undefined,\n    draftContent: r.Message || undefined,\n  }));\n\nreturn [{ json: { approvals } }];"
+      },
+      "id": "build-approvals", "name": "Build Approvals",
+      "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [760, 1100]
+    },
+
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-invoices", "name": "Respond Invoices", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 200] },
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-quotes", "name": "Respond Quotes", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 380] },
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-clients", "name": "Respond Clients", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 560] },
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-expenses", "name": "Respond Expenses", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 740] },
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-financials", "name": "Respond Financials", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 920] },
+    { "parameters": { "respondWith": "json", "responseBody": "={{ JSON.stringify($json) }}", "options": {} }, "id": "respond-approvals", "name": "Respond Approvals", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1, "position": [1020, 1100] }
+  ],
+  "connections": {
+    "GET /dashboard-invoices": { "main": [[{ "node": "Read Invoices Sheet", "type": "main", "index": 0 }]] },
+    "GET /dashboard-quotations": { "main": [[{ "node": "Read Quotes Sheet", "type": "main", "index": 0 }]] },
+    "GET /dashboard-clients": { "main": [[{ "node": "Read Leads Sheet", "type": "main", "index": 0 }]] },
+    "GET /dashboard-expenses": { "main": [[{ "node": "Read Expenses Sheet", "type": "main", "index": 0 }]] },
+    "GET /dashboard-financials": { "main": [[{ "node": "Calculate Financials", "type": "main", "index": 0 }]] },
+    "GET /dashboard-approvals": { "main": [[{ "node": "Build Approvals", "type": "main", "index": 0 }]] },
+    "Read Invoices Sheet": { "main": [[{ "node": "Transform Invoices", "type": "main", "index": 0 }]] },
+    "Read Quotes Sheet": { "main": [[{ "node": "Transform Quotations", "type": "main", "index": 0 }]] },
+    "Read Leads Sheet": { "main": [[{ "node": "Transform Clients", "type": "main", "index": 0 }]] },
+    "Read Expenses Sheet": { "main": [[{ "node": "Transform Expenses", "type": "main", "index": 0 }]] },
+    "Transform Invoices": { "main": [[{ "node": "Respond Invoices", "type": "main", "index": 0 }]] },
+    "Transform Quotations": { "main": [[{ "node": "Respond Quotes", "type": "main", "index": 0 }]] },
+    "Transform Clients": { "main": [[{ "node": "Respond Clients", "type": "main", "index": 0 }]] },
+    "Transform Expenses": { "main": [[{ "node": "Respond Expenses", "type": "main", "index": 0 }]] },
+    "Calculate Financials": { "main": [[{ "node": "Respond Financials", "type": "main", "index": 0 }]] },
+    "Build Approvals": { "main": [[{ "node": "Respond Approvals", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "renaissance-os" }]
+}
